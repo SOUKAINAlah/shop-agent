@@ -43,6 +43,14 @@ def test_retries_on_429_then_succeeds():
     assert llm.calls == 3
 
 
+def test_response_reports_number_of_retries(tmp_path):
+    llm = FlakyLLM([HttpError(429), HttpError(500)], cache_dir=tmp_path)
+    msgs = [{"role": "user", "content": "hi"}]
+    assert llm.chat(msgs).retries == 2
+    assert llm.chat(msgs).retries == 0  # lue depuis le cache : aucune relance cette fois
+    assert FlakyLLM([]).chat([{"role": "user", "content": "x"}]).retries == 0
+
+
 def test_no_retry_on_client_error():
     llm = FlakyLLM([HttpError(400)])
     with pytest.raises(HttpError):

@@ -40,4 +40,6 @@ def get_llm(role: Role, use_cache: bool = True) -> LLMClient:
         return AnthropicClient(model, api_key, cache_dir=cache_dir)
     from shopagent.llm.openai_compat import OpenAICompatClient  # groq, gemini, tout service compatible
 
-    return OpenAICompatClient(model, api_key, base_url=provider_cfg.get("base_url"), cache_dir=cache_dir)
+    return OpenAICompatClient(
+        model, api_key, base_url=provider_cfg.get("base_url"), cache_dir=cache_dir, params=role_cfg.get("params")
+    )

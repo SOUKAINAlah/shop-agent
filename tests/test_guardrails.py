@@ -6,6 +6,7 @@ from shopagent.agent.guardrails import (
     drop_unseen,
     format_budget,
     is_out_of_budget,
+    matches_must_have,
     out_of_scope_response,
     pick_cheapest_alternative,
 )
@@ -118,3 +119,21 @@ def test_never_more_than_three_recommendations():
 def test_format_budget():
     assert format_budget(None, 5, "fr") == "au plus 5 $"
     assert format_budget(10, 50, "en") == "$10 to $50"
+
+
+def test_4_alternative_respects_must_have():
+    # t1 est la moins chère mais n'est pas « family » : on prend t2, qui l'est
+    t1, t2 = SEEN["t1"], SEEN["t2"]
+    assert pick_cheapest_alternative([t1, t2], None, 5, "en", ["family"]).product_id == "t2"
+    assert pick_cheapest_alternative([t1, t2], None, 5, "en", ["4-person"]).product_id == "t1"
+
+
+def test_4_no_alternative_when_nothing_satisfies_must_have():
+    assert pick_cheapest_alternative([SEEN["t1"], SEEN["t2"]], None, 5, "en", ["waterproof"]) is None
+
+
+def test_must_have_matching_is_word_based_and_tolerant():
+    t1 = SEEN["t1"]  # titre « 4-Person Tent »
+    assert matches_must_have(t1, ["4 person"]) and matches_must_have(t1, ["4-Person", "tents"])
+    assert matches_must_have(t1, [])
+    assert not matches_must_have(t1, ["6-person"])

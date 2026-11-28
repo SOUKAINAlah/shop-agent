@@ -17,6 +17,7 @@ from shopagent.search.filters import SearchFilters
 
 MIN_RESULTS_FOR_CATEGORY = 3
 MAX_K = 20
+DEFAULT_K = 6  # 6 candidats suffisent pour en recommander 3 (et coûtent 40 % de tokens en moins)
 CATEGORIES = tuple(get_args(Category))
 
 TOOLS: list[dict[str, Any]] = [
@@ -24,19 +25,15 @@ TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "search_products",
-            "description": (
-                "Search the product catalog. Write the query in English as product keywords. "
-                "Returns compact product cards (id, title, price in USD, category, rating, number of ratings, "
-                "3 features)."
-            ),
+            "description": "Search the catalog (English keywords). Returns compact product cards (prices in USD).",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "English product keywords"},
-                    "min_price": {"type": "number", "description": "Minimum price in USD"},
-                    "max_price": {"type": "number", "description": "Maximum price in USD"},
-                    "category": {"type": "string", "enum": list(CATEGORIES), "description": "Optional category"},
-                    "k": {"type": "integer", "description": "Number of results (default 10, max 20)"},
+                    "query": {"type": "string"},
+                    "min_price": {"type": "number"},
+                    "max_price": {"type": "number"},
+                    "category": {"type": "string", "enum": list(CATEGORIES)},
+                    "k": {"type": "integer", "description": "default 6, max 20"},
                 },
                 "required": ["query"],
             },
@@ -46,7 +43,7 @@ TOOLS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "get_product_details",
-            "description": "Get the full details of one product (features, description) from its product_id.",
+            "description": "Full details (all features, description) of one product.",
             "parameters": {
                 "type": "object",
                 "properties": {"product_id": {"type": "string"}},
@@ -58,16 +55,21 @@ TOOLS: list[dict[str, Any]] = [
 
 
 def compact_product(p: Product) -> dict[str, Any]:
-    """Fiche courte pour le LLM : id, titre, prix, catégorie, note, nb d'avis, 3 features."""
+    """Fiche courte pour le LLM : id, titre, prix, catégorie, note, nb d'avis, 2 features."""
     return {
         "product_id": p.product_id,
-        "title": p.title[:150],
+        "title": p.title[:90],
         "price": p.price,
         "category": p.category,
         "rating": p.average_rating,
         "n_ratings": p.rating_number,
-        "features": [f[:120] for f in p.features[:3]],
+        "features": [f[:80] for f in p.features[:2]],
     }
+
+
+def to_json(data: object) -> str:
+    """JSON compact (sans espaces) : moins de tokens."""
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
 def _number(value: Any) -> float | None:
@@ -100,7 +102,7 @@ class ToolExecutor:
             result = self._details(arguments)
         else:
             result = {"error": f"unknown tool: {name}"}
-        return json.dumps(result, ensure_ascii=False)
+        return to_json(result)
 
     def _effective_filters(self, args: dict[str, Any]) -> SearchFilters:
         """Filtres du LLM + budget de la demande : le budget ne peut qu'être resserré."""
@@ -124,7 +126,7 @@ class ToolExecutor:
             filters = self._effective_filters(args)
         except ValidationError:
             return {"error": "min_price is greater than max_price: no product can match"}
-        k = max(1, min(int(_number(args.get("k")) or 10), MAX_K))
+        k = max(1, min(int(_number(args.get("k")) or DEFAULT_K), MAX_K))
 
         results, timings = self.engine.search_with_timings(query, filters, mode=self.mode, k=k)
         self.search_ms += timings.get("total", 0.0)

@@ -193,13 +193,63 @@ def test_unknown_category_and_tool_errors_are_returned_to_the_llm():
     assert any("unknown tool" in m["content"] for m in tool_messages)
 
 
-def test_provider_400_on_tool_call_falls_back_to_a_final_answer_without_tools():
-    # bug réel vu avec Groq : le modèle tente d'appeler un outil « json » -> 400
+def test_provider_400_falls_back_to_a_final_answer_without_tools_and_is_traced():
+    # bug réel vu avec Groq : appel d'outil mal formé (outil « json » inexistant) -> 400
     response, _, llm = run_b(
         "yoga mat", extraction(), [tool_call(query="yoga mat"), FakeHTTPError(400), answer(y1=10, y2=20, y3=60)]
     )
     assert response.status == "ok" and len(response.recommendations) == 3
     assert llm.calls[2]["tools"] is None and llm.calls[2]["json_mode"] is True
+    actions = response.metadata.guardrail_actions
+    assert any(a.startswith("provider_400") for a in actions) and any(a.startswith("fallback:") for a in actions)
+
+
+def test_fallback_retries_in_free_text_when_json_mode_is_rejected():
+    replies = [tool_call(query="yoga mat"), FakeHTTPError(400), FakeHTTPError(400), answer(y1=10, y2=20, y3=60)]
+    response, _, llm = run_b("yoga mat", extraction(), replies)
+    assert response.status == "ok"
+    assert llm.calls[3]["json_mode"] is False  # dernier recours : texte libre
+    assert any("json_mode=True" in a for a in response.metadata.guardrail_actions)
+
+
+def test_provider_keeps_rejecting_gives_honest_no_match_without_crashing():
+    response, _, _ = run_b("yoga mat", extraction(), [FakeHTTPError(400)] * 4)
+    assert response.status == "no_match" and response.recommendations == []
+    assert any(a.startswith("provider_400") for a in response.metadata.guardrail_actions)
+
+
+def test_llm_retries_after_429_are_traced_in_guardrail_actions(monkeypatch):
+    monkeypatch.setattr("tenacity.nap.time.sleep", lambda _s: None)  # pas d'attente réelle
+    # le tour 2 de l'agent subit deux 429 avant de répondre
+    replies = [tool_call(query="yoga mat"), FakeHTTPError(429), FakeHTTPError(429), answer(y1=10, y2=20, y3=60)]
+    response, _, _ = run_b("yoga mat", extraction(), replies)
+    assert response.status == "ok"
+    assert any("llm_retry" in a and "2 retry" in a for a in response.metadata.guardrail_actions)
+
+
+def test_no_retry_trace_when_everything_went_fine():
+    response, _, _ = run_b("yoga mat", extraction(), [tool_call(query="yoga mat"), answer(y1=10, y2=20, y3=60)])
+    assert not any("llm_retry" in a or a.startswith("fallback") for a in response.metadata.guardrail_actions)
+
+
+def test_guardrail_4_alternative_must_respect_must_have_else_none():
+    # tentes à 100 $ et 150 $ pour un budget de 5 $ ; le client veut « waterproof » : aucune ne l'est
+    response, _, _ = run_b(
+        "tente étanche à 5 dollars",
+        extraction(query_en="tent", category="Camping & Hiking", max_price=5, must_have=["waterproof"]),
+        [tool_call(query="tent"), answer(status="no_match", message="Nothing at that price.")],
+    )
+    assert response.status == "no_match" and response.recommendations == []  # pas d'alternative
+    assert response.message == "Nothing at that price."
+
+
+def test_guardrail_4_alternative_kept_when_it_satisfies_must_have():
+    response, _, _ = run_b(
+        "tente 4 places à 5 dollars",
+        extraction(query_en="tent", category="Camping & Hiking", max_price=5, must_have=["4-person"]),
+        [tool_call(query="tent"), answer(status="no_match")],
+    )
+    assert [r.product_id for r in response.recommendations] == ["t1"] and response.recommendations[0].out_of_budget
 
 
 def test_other_provider_errors_are_not_swallowed():

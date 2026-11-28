@@ -47,6 +47,7 @@ class LLMResponse(BaseModel):
     latency_ms: float = 0.0
     model: str = ""
     cached: bool = False
+    retries: int = 0  # relances après 429 / 5xx / coupure réseau pour obtenir cette réponse
 
 
 def is_retryable(exc: BaseException) -> bool:
@@ -78,8 +79,11 @@ def wait_with_server_hint(state: RetryCallState) -> float:
 class LLMClient(ABC):
     """Client LLM abstrait. Les sous-classes implémentent `_complete()`."""
 
-    def __init__(self, model: str, cache_dir: Path | None = None, max_attempts: int = 6) -> None:
+    def __init__(
+        self, model: str, cache_dir: Path | None = None, max_attempts: int = 6, params: dict[str, Any] | None = None
+    ) -> None:
         self.model = model
+        self.params = params or {}  # paramètres propres au fournisseur (ex. reasoning_effort)
         self.cache_dir = cache_dir
         self.max_attempts = max_attempts
 
@@ -110,7 +114,9 @@ class LLMClient(ABC):
             reraise=True,
         )
         t0 = time.perf_counter()
-        response = retrying(self._complete)(messages, tools, json_mode, temperature)
+        attempt = retrying(self._complete)
+        response = attempt(messages, tools, json_mode, temperature)
+        response.retries = attempt.statistics.get("attempt_number", 1) - 1
         response.latency_ms = round((time.perf_counter() - t0) * 1000, 1)
         response.model = response.model or self.model
         self._cache_write(key, response)
@@ -126,6 +132,8 @@ class LLMClient(ABC):
             "json_mode": json_mode,
             "temperature": temperature,
         }
+        if self.params:  # seulement si définis : les anciennes entrées de cache restent valables
+            payload["params"] = self.params
         raw = json.dumps(payload, sort_keys=True, ensure_ascii=False, default=str)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -139,6 +147,7 @@ class LLMClient(ABC):
             return None
         response.cached = True
         response.latency_ms = 0.0
+        response.retries = 0
         return response
 
     def _cache_write(self, key: str, response: LLMResponse) -> None:

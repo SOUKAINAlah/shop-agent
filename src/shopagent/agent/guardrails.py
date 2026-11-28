@@ -10,7 +10,8 @@
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from shopagent.agent.schemas import AgentResponse, Constraints, LLMAnswer, Metadata, Recommendation
@@ -111,11 +112,36 @@ def out_of_scope_response(language: str, metadata: Metadata) -> AgentResponse:
     return AgentResponse(status="out_of_scope", message=_t(REFUSAL, language), metadata=metadata)
 
 
+def _words(text: str) -> set[str]:
+    """Mots en minuscules, sans ponctuation ni « s » final (« 4-Person » -> {"4", "person"})."""
+    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in re.findall(r"[a-z0-9]+", text.lower())}
+
+
+def matches_must_have(product: Product, must_have: Sequence[str]) -> bool:
+    """Vrai si chaque caractéristique exigée apparaît (tous ses mots) dans le titre, les features,
+    la description ou le chemin de catégorie du produit. Volontairement strict."""
+    if not must_have:
+        return True
+    text_words = _words(" ".join([product.title, *product.features, product.description, product.category_path]))
+    return all(_words(term) <= text_words for term in must_have)
+
+
 def pick_cheapest_alternative(
-    candidates: Iterable[Product], min_price: float | None, max_price: float | None, language: str = "en"
+    candidates: Iterable[Product],
+    min_price: float | None,
+    max_price: float | None,
+    language: str = "en",
+    must_have: Sequence[str] = (),
 ) -> Recommendation | None:
-    """Garde-fou 4 : le produit le moins cher parmi ceux qui sortent du budget, signalé hors budget."""
-    outside = [p for p in candidates if is_out_of_budget(p.price, min_price, max_price)]
+    """Garde-fou 4 : le produit le moins cher hors budget qui respecte must_have, signalé hors budget.
+
+    Si aucun candidat ne respecte must_have, pas d'alternative (mieux vaut rien qu'un mauvais produit).
+    """
+    outside = [
+        p
+        for p in candidates
+        if is_out_of_budget(p.price, min_price, max_price) and matches_must_have(p, must_have)
+    ]
     if not outside:
         return None
     p = min(outside, key=lambda x: x.price)

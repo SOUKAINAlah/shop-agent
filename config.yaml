@@ -2,9 +2,11 @@ llm:
   agent:
     provider: groq
     model: openai/gpt-oss-120b     # plus fort, supporte le tool calling
+    params: {reasoning_effort: low}   # moins de tokens de raisonnement (et plus rapide)
   extraction:
     provider: groq
     model: openai/gpt-oss-20b      # rapide, pour extraire les contraintes
+    params: {reasoning_effort: low}
   judge:
     provider: gemini
     model: gemini-2.5-flash        # version stable, autre famille que l'agent

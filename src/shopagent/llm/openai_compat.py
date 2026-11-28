@@ -20,15 +20,21 @@ class OpenAICompatClient(LLMClient):
         base_url: str | None = None,
         cache_dir: Path | None = None,
         timeout: float = 60.0,
+        params: dict[str, Any] | None = None,
     ) -> None:
-        super().__init__(model, cache_dir)
+        super().__init__(model, cache_dir, params=params)
         # max_retries=0 : les retries sont gérés par tenacity dans LLMClient.chat()
         self._client = OpenAI(api_key=api_key, base_url=base_url, timeout=timeout, max_retries=0)
 
     def _complete(
         self, messages: list[Message], tools: list[dict[str, Any]] | None, json_mode: bool, temperature: float
     ) -> LLMResponse:
-        kwargs: dict[str, Any] = {"model": self.model, "messages": messages, "temperature": temperature}
+        kwargs: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            **self.params,
+        }
         if tools:
             kwargs["tools"] = tools
         if json_mode:
