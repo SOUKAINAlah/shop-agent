@@ -1,7 +1,7 @@
 """Schémas Pydantic de l'agent."""
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -37,6 +37,7 @@ class Constraints(BaseModel):
     min_price: float | None = Field(default=None, ge=0)
     max_price: float | None = Field(default=None, ge=0)
     category: Category | None = None
+    price_preference: Literal["low", "high"] | None = None  # "low" = bon marché, "high" = haut de gamme
     must_have: list[str] = Field(default_factory=list)
     language: str = "en"  # "fr", "en" ou autre code de langue
     in_scope: bool = True  # la demande concerne-t-elle un produit de sport / outdoor ?
@@ -59,3 +60,46 @@ class Constraints(BaseModel):
         if self.in_scope and not self.query_en.strip():
             raise ValueError("query_en ne peut pas être vide quand in_scope est vrai")
         return self
+
+
+class Recommendation(BaseModel):
+    """Un produit recommandé. Titre et prix sont toujours remplacés par ceux du catalogue (garde-fou 2)."""
+
+    product_id: str
+    title: str = ""
+    price: float = Field(default=0.0, ge=0)
+    reason: str
+    matched_constraints: list[str] = Field(default_factory=list)
+    out_of_budget: bool = False  # vrai pour l'alternative signalée hors budget
+
+
+class LLMAnswer(BaseModel):
+    """Réponse JSON attendue du LLM, avant garde-fous."""
+
+    status: Literal["ok", "partial", "no_match"] = "ok"
+    recommendations: list[Recommendation] = Field(default_factory=list)
+    message: str = ""
+
+
+class Metadata(BaseModel):
+    """Traçabilité d'une réponse : version, latences par étape (ms), tokens, outils, garde-fous."""
+
+    version: str  # version de l'agent : "A" ou "B"
+    latency_ms: dict[str, float] = Field(default_factory=dict)
+    input_tokens: int = 0
+    output_tokens: int = 0
+    llm_calls: int = 0
+    tool_calls: int = 0
+    guardrail_actions: list[str] = Field(default_factory=list)
+
+
+class AgentResponse(BaseModel):
+    """Réponse finale de l'agent."""
+
+    status: Literal["ok", "partial", "no_match", "out_of_scope"]
+    recommendations: list[Recommendation] = Field(default_factory=list, max_length=3)
+    message: str  # dans la langue du client
+    applied_filters: dict[str, Any] = Field(default_factory=dict)
+    relaxations: list[str] = Field(default_factory=list)  # contraintes souples relâchées (jamais le budget)
+    notes: list[str] = Field(default_factory=list)  # hypothèses du code (ex. budget déduit de « pas cher »)
+    metadata: Metadata

@@ -29,6 +29,23 @@ def load_categories() -> tuple[str, ...]:
         return tuple(get_args(Category))
 
 
+def resolve_price_preference(c: Constraints, df: pd.DataFrame) -> tuple[Constraints, str | None]:
+    """Si le client veut « pas cher » sans budget, fixe max_price = prix médian de la catégorie.
+
+    La médiane est calculée sur le catalogue (médiane globale si pas de catégorie).
+    Renvoie les contraintes (copie) et une note à montrer au client, ou None si rien n'a changé.
+    """
+    if c.price_preference != "low" or c.max_price is not None:
+        return c, None
+    in_category = df.loc[df["category"] == c.category, "price"] if c.category else df["price"]
+    median = round(float((in_category if len(in_category) else df["price"]).median()), 2)
+    if c.min_price is not None and median < c.min_price:
+        return c, None  # médiane incompatible avec le minimum demandé : on ne touche à rien
+    where = f"category {c.category}" if c.category and len(in_category) else "the whole catalog"
+    note = f"No budget given: max price set to ${median:g}, the median price of {where}."
+    return c.model_copy(update={"max_price": median}), note
+
+
 def _parse(raw: str) -> Constraints:
     """JSON -> Constraints ; lève ValueError ou ValidationError si invalide."""
     return Constraints.model_validate(json.loads(raw))

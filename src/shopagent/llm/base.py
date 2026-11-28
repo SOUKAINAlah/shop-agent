@@ -16,6 +16,7 @@ from typing import Any
 
 from pydantic import BaseModel
 from tenacity import (
+    RetryCallState,
     before_sleep_log,
     retry,
     retry_if_exception,
@@ -56,10 +57,28 @@ def is_retryable(exc: BaseException) -> bool:
     return any(word in type(exc).__name__ for word in ("Timeout", "Connection"))
 
 
+def retry_after_seconds(exc: BaseException | None) -> float:
+    """Délai demandé par le serveur (en-tête Retry-After d'un 429), 0 si absent."""
+    headers = getattr(getattr(exc, "response", None), "headers", None)
+    try:
+        return max(0.0, float(headers.get("retry-after"))) if headers else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+_backoff = wait_exponential(multiplier=1, min=1, max=30)
+
+
+def wait_with_server_hint(state: RetryCallState) -> float:
+    """Backoff exponentiel, mais jamais plus court que ce que le serveur demande."""
+    exc = state.outcome.exception() if state.outcome else None
+    return max(_backoff(state), min(retry_after_seconds(exc) + 0.5, 60.0))
+
+
 class LLMClient(ABC):
     """Client LLM abstrait. Les sous-classes implémentent `_complete()`."""
 
-    def __init__(self, model: str, cache_dir: Path | None = None, max_attempts: int = 5) -> None:
+    def __init__(self, model: str, cache_dir: Path | None = None, max_attempts: int = 6) -> None:
         self.model = model
         self.cache_dir = cache_dir
         self.max_attempts = max_attempts
@@ -85,7 +104,7 @@ class LLMClient(ABC):
 
         retrying = retry(
             retry=retry_if_exception(is_retryable),
-            wait=wait_exponential(multiplier=1, min=1, max=30),
+            wait=wait_with_server_hint,
             stop=stop_after_attempt(self.max_attempts),
             before_sleep=before_sleep_log(log, logging.WARNING),
             reraise=True,

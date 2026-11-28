@@ -1,0 +1,268 @@
+"""Agent de recommandation : version A (baseline simple) et version B (complète)."""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+from typing import Literal
+
+from pydantic import ValidationError
+
+from shopagent.agent import prompts
+from shopagent.agent.constraints import extract_with_usage, resolve_price_preference
+from shopagent.agent.guardrails import (
+    apply_guardrails,
+    out_of_scope_response,
+    pick_cheapest_alternative,
+)
+from shopagent.agent.schemas import AgentResponse, Constraints, LLMAnswer, Metadata, Recommendation
+from shopagent.agent.tools import TOOLS, ToolExecutor, compact_product
+from shopagent.llm.base import LLMClient, LLMResponse
+from shopagent.llm.factory import get_llm
+from shopagent.search.engine import SearchEngine
+from shopagent.search.filters import SearchFilters
+
+log = logging.getLogger(__name__)
+
+Version = Literal["A", "B"]
+MAX_TURNS = 5  # tours de boucle outils ; le dernier tour n'a plus d'outils : le modèle doit répondre
+MAX_MESSAGE_CHARS = 1000
+_engine: SearchEngine | None = None
+
+
+def get_engine() -> SearchEngine:
+    """Un seul SearchEngine pour tout le processus (chargement des modèles coûteux)."""
+    global _engine
+    if _engine is None:
+        _engine = SearchEngine()
+    return _engine
+
+
+def parse_answer(text: str) -> LLMAnswer:
+    """Extrait l'objet JSON de la réponse (même entouré de ```), puis valide avec Pydantic."""
+    cleaned = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
+    start, end = cleaned.find("{"), cleaned.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("no JSON object found")
+    return LLMAnswer.model_validate(json.loads(cleaned[start : end + 1]))
+
+
+class _Usage:
+    """Cumule tokens, nombre d'appels et latence LLM."""
+
+    def __init__(self) -> None:
+        self.input_tokens = self.output_tokens = self.calls = 0
+        self.llm_ms = 0.0
+
+    def add(self, responses: list[LLMResponse] | LLMResponse) -> None:
+        for r in responses if isinstance(responses, list) else [responses]:
+            self.input_tokens += r.input_tokens
+            self.output_tokens += r.output_tokens
+            self.calls += 1
+            self.llm_ms += r.latency_ms
+
+
+def run_agent(
+    message: str,
+    version: Version = "B",
+    *,
+    engine: SearchEngine | None = None,
+    agent_llm: LLMClient | None = None,
+    extraction_llm: LLMClient | None = None,
+) -> AgentResponse:
+    """Répond à une demande client. Version A = baseline, version B = extraction + outils + garde-fous."""
+    if version not in ("A", "B"):
+        raise ValueError(f"version inconnue: {version!r} (attendu 'A' ou 'B')")
+    message = message.strip()[:MAX_MESSAGE_CHARS]
+    engine = engine or get_engine()
+    agent_llm = agent_llm or get_llm("agent")
+    if version == "A":
+        return _run_a(message, engine, agent_llm)
+    return _run_b(message, engine, agent_llm, extraction_llm or get_llm("extraction"))
+
+
+# --- Version A : message brut -> recherche vectorielle -> 1 appel LLM, aucun garde-fou ----------
+def _run_a(message: str, engine: SearchEngine, llm: LLMClient) -> AgentResponse:
+    t0 = time.perf_counter()
+    usage = _Usage()
+    results, timings = engine.search_with_timings(message, None, mode="A", k=10)
+    products = [p for r in results if (p := engine.get_product(r.product_id))]
+    messages = [
+        {"role": "system", "content": prompts.BASELINE_SYSTEM.format()},
+        {
+            "role": "user",
+            "content": prompts.BASELINE_USER.format(
+                message=message, products=json.dumps([compact_product(p) for p in products], ensure_ascii=False)
+            ),
+        },
+    ]
+    response = llm.chat(messages, json_mode=True, temperature=0)
+    usage.add(response)
+    try:
+        answer = parse_answer(response.text)
+        status, recs, text = answer.status, answer.recommendations[:3], answer.message
+    except (ValueError, ValidationError):
+        status, recs, text = "no_match", [], "Invalid answer from the model."
+    metadata = Metadata(
+        version="A",
+        latency_ms={"search": timings["total"], "llm": usage.llm_ms, "total": _ms(t0)},
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        llm_calls=usage.calls,
+    )
+    return AgentResponse(status=status, recommendations=recs, message=text, metadata=metadata)
+
+
+# --- Version B : extraction -> boucle d'outils -> JSON validé -> garde-fous ----------------------
+def _run_b(message: str, engine: SearchEngine, llm: LLMClient, extraction_llm: LLMClient) -> AgentResponse:
+    t0 = time.perf_counter()
+    usage = _Usage()
+    latency: dict[str, float] = {}
+
+    t = time.perf_counter()
+    constraints, extraction_responses = extract_with_usage(message, extraction_llm)
+    usage.add(extraction_responses)
+    latency["extraction"] = _ms(t)
+
+    def finish(response: AgentResponse, **extra: float) -> AgentResponse:
+        response.metadata.latency_ms.update(extra)
+        response.metadata.latency_ms["total"] = _ms(t0)
+        return response
+
+    meta = Metadata(version="B", llm_calls=usage.calls, input_tokens=usage.input_tokens,
+                    output_tokens=usage.output_tokens, latency_ms=latency)
+    if not constraints.in_scope:  # garde-fou 3 : refus poli, aucune recherche
+        meta.guardrail_actions.append("out_of_scope: refused without search")
+        return finish(out_of_scope_response(constraints.language, meta))
+
+    constraints, price_note = resolve_price_preference(constraints, engine.df)  # décision (a)
+    executor = ToolExecutor(engine, constraints, mode="B")
+    answer = _tool_loop(message, constraints, price_note, executor, llm, usage)
+
+    t = time.perf_counter()
+    outcome = apply_guardrails(
+        answer, executor.seen, constraints, lambda: _find_alternative(engine, constraints, executor)
+    )
+    latency.update(guardrails=_ms(t), agent_llm=round(usage.llm_ms - sum(r.latency_ms for r in extraction_responses), 1),
+                   search=round(executor.search_ms, 1))
+
+    category_dropped = any("category" in r for r in executor.relaxations)
+    applied = {
+        k: v
+        for k, v in {
+            "min_price": constraints.min_price,
+            "max_price": constraints.max_price,
+            "category": None if category_dropped else constraints.category,
+        }.items()
+        if v is not None
+    }
+    metadata = Metadata(
+        version="B",
+        latency_ms=latency,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        llm_calls=usage.calls,
+        tool_calls=executor.n_calls,
+        guardrail_actions=outcome.actions,
+    )
+    response = AgentResponse(
+        status=outcome.status,
+        recommendations=outcome.recommendations,
+        message=outcome.message,
+        applied_filters=applied,
+        relaxations=executor.relaxations,
+        notes=[price_note] if price_note else [],
+        metadata=metadata,
+    )
+    return finish(response)
+
+
+def _tool_loop(
+    message: str,
+    constraints: Constraints,
+    price_note: str | None,
+    executor: ToolExecutor,
+    llm: LLMClient,
+    usage: _Usage,
+) -> LLMAnswer:
+    """Boucle d'appels d'outils (max 5 tours), puis réponse finale JSON validée (1 nouvelle tentative)."""
+    user = prompts.AGENT_USER.format(
+        message=message,
+        constraints=constraints.model_dump_json(exclude_none=True),
+        budget_note=f"Budget note: {price_note}" if price_note else "",
+    )
+    messages: list[dict] = [
+        {"role": "system", "content": prompts.AGENT_SYSTEM.format(language=constraints.language)},
+        {"role": "user", "content": user},
+    ]
+    text = ""
+    for turn in range(MAX_TURNS):
+        last = turn == MAX_TURNS - 1
+        try:
+            response = llm.chat(messages, tools=None if last else TOOLS, temperature=0)
+        except Exception as error:
+            # Quirk de Groq/gpt-oss : le modèle tente de renvoyer sa réponse finale comme un appel d'outil
+            # inexistant (« json ») -> erreur 400. On redemande alors la réponse finale, sans outils.
+            if getattr(error, "status_code", None) != 400:
+                raise
+            log.warning(json.dumps({"event": "tool_call_rejected_by_provider", "turn": turn}))
+            response = llm.chat(messages, json_mode=True, temperature=0)
+            last = True
+        usage.add(response)
+        if last or not response.tool_calls:  # au dernier tour, on ignore tout appel d'outil : il faut répondre
+            text = response.text
+            break
+        messages.append(
+            {
+                "role": "assistant",
+                "content": response.text or None,
+                "tool_calls": [
+                    {
+                        "id": tc.id,
+                        "type": "function",
+                        "function": {"name": tc.name, "arguments": json.dumps(tc.arguments, ensure_ascii=False)},
+                    }
+                    for tc in response.tool_calls
+                ],
+            }
+        )
+        for tc in response.tool_calls:
+            messages.append(
+                {"role": "tool", "tool_call_id": tc.id, "content": executor.execute(tc.name, tc.arguments)}
+            )
+
+    try:
+        return parse_answer(text)
+    except (ValueError, ValidationError) as error:
+        messages += [
+            {"role": "assistant", "content": text or "(empty)"},
+            {"role": "user", "content": prompts.AGENT_RETRY.format(error=str(error)[:800])},
+        ]
+        retry = llm.chat(messages, json_mode=True, temperature=0)
+        usage.add(retry)
+        try:
+            return parse_answer(retry.text)
+        except (ValueError, ValidationError):
+            log.warning(json.dumps({"event": "agent_invalid_answer"}))
+            return LLMAnswer(status="no_match")  # les garde-fous produiront un no_match honnête
+
+
+def _find_alternative(engine: SearchEngine, c: Constraints, executor: ToolExecutor) -> Recommendation | None:
+    """Alternative hors budget : produit le moins cher parmi les 5 plus pertinents SANS le budget.
+
+    Elle est toujours signalée « hors budget » ; ce n'est pas un relâchement de la recherche.
+    """
+    query = c.query_en
+    for category in ([c.category] if c.category else []) + [None]:  # d'abord avec la catégorie, puis sans
+        results, timings = engine.search_with_timings(query, SearchFilters(category=category), mode="B", k=5)
+        executor.search_ms += timings.get("total", 0.0)
+        products = [p for r in results if (p := engine.get_product(r.product_id))]
+        alternative = pick_cheapest_alternative(products, c.min_price, c.max_price, c.language)
+        if alternative:
+            return alternative
+    return None
+
+
+def _ms(since: float) -> float:
+    return round((time.perf_counter() - since) * 1000, 1)
