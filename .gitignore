@@ -10,5 +10,5 @@ venv/
 .env
 
 # Data & caches
-data/
-.cache/
+/data/
+/.cache/
