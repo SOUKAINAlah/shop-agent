@@ -1,0 +1,16 @@
+llm:
+  agent:
+    provider: groq
+    model: ""        # à remplir
+  extraction:
+    provider: groq
+    model: ""        # à remplir
+  judge:
+    provider: gemini
+    model: ""        # à remplir
+
+paths:
+  raw: data/raw
+  processed: data/processed
+  index: data/index
+  llm_cache: .cache/llm
