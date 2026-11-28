@@ -14,3 +14,8 @@ paths:
   processed: data/processed
   index: data/index
   llm_cache: .cache/llm
+
+search:
+  embedding_model: intfloat/multilingual-e5-small
+  reranker_model: cross-encoder/ms-marco-MiniLM-L-6-v2
+  collection: catalog
