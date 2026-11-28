@@ -30,3 +30,4 @@ l'agent recommande 3 produits et explique pourquoi.
 - Expliquer les choix simplement : l'utilisatrice est débutante sur certains
   sujets et doit pouvoir les expliquer en entretien.
 - Ne jamais modifier `eval/queries.jsonl` sans demander.
+- Écrire les sorties de scripts dans `eval/reports/` (dans le projet), jamais dans le dossier temporaire.

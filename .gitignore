@@ -12,3 +12,4 @@ venv/
 # Data & caches
 /data/
 /.cache/
+eval/reports/*.txt
