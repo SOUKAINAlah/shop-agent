@@ -1,0 +1,64 @@
+"""Extraction des contraintes d'une demande client avec un LLM (rôle « extraction »)."""
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from typing import get_args
+
+import pandas as pd
+from pydantic import ValidationError
+
+from shopagent.agent.prompts import EXTRACTION_RETRY, EXTRACTION_SYSTEM
+from shopagent.agent.schemas import Category, Constraints
+from shopagent.config import ROOT, load_config
+from shopagent.llm.base import LLMClient, LLMResponse
+from shopagent.llm.factory import get_llm
+
+
+class ExtractionError(RuntimeError):
+    """Le modèle n'a pas produit de JSON valide, même après une nouvelle tentative."""
+
+
+@lru_cache(maxsize=1)
+def load_categories() -> tuple[str, ...]:
+    """Catégories du catalogue (lues dans le parquet) ; à défaut, celles du schéma."""
+    path = ROOT / load_config()["paths"]["processed"] / "catalog.parquet"
+    try:
+        return tuple(sorted(pd.read_parquet(path, columns=["category"])["category"].unique()))
+    except (OSError, KeyError):
+        return tuple(get_args(Category))
+
+
+def _parse(raw: str) -> Constraints:
+    """JSON -> Constraints ; lève ValueError ou ValidationError si invalide."""
+    return Constraints.model_validate(json.loads(raw))
+
+
+def extract_with_usage(message: str, llm: LLMClient | None = None) -> tuple[Constraints, list[LLMResponse]]:
+    """Comme extract_constraints(), mais renvoie aussi les réponses LLM (tokens, latence, cache)."""
+    llm = llm or get_llm("extraction")
+    system = EXTRACTION_SYSTEM.format(categories="\n".join(f"- {c}" for c in load_categories()))
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": message}]
+
+    responses: list[LLMResponse] = []
+    response = llm.chat(messages, json_mode=True, temperature=0)
+    responses.append(response)
+    try:
+        return _parse(response.text), responses
+    except (ValueError, ValidationError) as first_error:
+        # 1 seule nouvelle tentative : on montre au modèle sa réponse et l'erreur
+        messages += [
+            {"role": "assistant", "content": response.text},
+            {"role": "user", "content": EXTRACTION_RETRY.format(error=str(first_error)[:800])},
+        ]
+        retry = llm.chat(messages, json_mode=True, temperature=0)
+        responses.append(retry)
+        try:
+            return _parse(retry.text), responses
+        except (ValueError, ValidationError) as second_error:
+            raise ExtractionError(f"réponse invalide après 2 essais: {str(second_error)[:300]}") from second_error
+
+
+def extract_constraints(message: str, llm: LLMClient | None = None) -> Constraints:
+    """Extrait les contraintes (prix, catégorie, requête anglaise...) d'un message client."""
+    return extract_with_usage(message, llm)[0]

@@ -1,13 +1,23 @@
 llm:
   agent:
     provider: groq
-    model: ""        # à remplir
+    model: openai/gpt-oss-120b     # plus fort, supporte le tool calling
   extraction:
     provider: groq
-    model: ""        # à remplir
+    model: openai/gpt-oss-20b      # rapide, pour extraire les contraintes
   judge:
     provider: gemini
-    model: ""        # à remplir
+    model: gemini-2.5-flash        # version stable, autre famille que l'agent
+
+providers:
+  groq:
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
+  gemini:
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    api_key_env: GEMINI_API_KEY
+  anthropic:
+    api_key_env: ANTHROPIC_API_KEY
 
 paths:
   raw: data/raw
