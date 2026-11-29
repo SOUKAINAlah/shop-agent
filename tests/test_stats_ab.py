@@ -115,3 +115,14 @@ def test_two_opinions_rule() -> None:
     c, outcome = two_opinions("x", ScriptedLLM([no]), ScriptedLLM([no]))
     assert outcome == "refusé (2 avis concordants)" and not c.in_scope
     assert two_opinions("x", ScriptedLLM([no]), ScriptedLLM([FakeHTTPError(500)]))[1] == "refusé (2e avis en échec)"
+
+
+def test_cohen_kappa_hand_computed() -> None:
+    from eval.judge_agreement import cohen_kappa
+
+    # accord parfait -> 1 ; accord = hasard -> 0
+    assert cohen_kappa([0, 1, 2, 0], [0, 1, 2, 0]) == pytest.approx(1.0)
+    # 10 paires, 2 classes utilisées : a = 5x0 + 5x2 ; b = 4x0, 1x2 | 1x0, 4x2 -> po = 0.8, pe = 0.5 -> kappa = 0.6
+    a = [0] * 5 + [2] * 5
+    b = [0] * 4 + [2] + [0] + [2] * 4
+    assert cohen_kappa(a, b) == pytest.approx(0.6)
