@@ -7,7 +7,7 @@ from pathlib import Path
 from collections.abc import Callable
 from typing import Any, TypeVar
 
-from shopagent.llm.base import LLMClient, LLMResponse, is_retryable
+from shopagent.llm.base import LLMClient, LLMResponse, is_retryable, retry_after_seconds
 
 EVAL_DIR = Path(__file__).resolve().parent
 QUERIES_PATH = EVAL_DIR / "queries.jsonl"
@@ -34,24 +34,39 @@ def chat_paced(llm: LLMClient, messages: list[dict[str, Any]], min_interval: flo
     return response
 
 
-def patiently(fn: Callable[[], T], what: str, max_wait: float = 1200.0) -> T:
-    """Exécute fn() ; une erreur réseau/serveur (timeout, coupure, 5xx) est retentée avec backoff
-    (5 s, 10 s, ... plafonné à 60 s) pendant `max_wait` s au plus, comme un 429. Jamais sautée :
-    si le délai est dépassé, l'erreur est relevée et le script s'arrête (reprise possible ensuite).
+class QuotaExhausted(RuntimeError):
+    """Quota journalier épuisé (429 « per day » ou Retry-After très long) : inutile d'attendre, on s'arrête."""
 
-    Un 429 qui a déjà épuisé les retries du client (quota journalier) n'est PAS retenté ici.
+
+DAILY_RETRY_AFTER = 900.0  # un Retry-After plus long (s) est traité comme un quota journalier
+
+
+def patiently(fn: Callable[[], T], what: str, max_wait: float = 1200.0, retry_429: bool = False) -> T:
+    """Exécute fn() ; une erreur réseau/serveur (timeout, coupure, 5xx) est retentée avec backoff
+    (5 s, 10 s, ... plafonné à 60 s) pendant `max_wait` s au plus. Jamais sautée : si le délai est
+    dépassé, l'erreur est relevée et le script s'arrête (reprise possible ensuite).
+
+    429 : relevé tout de suite si `retry_429` est faux. Sinon retenté en respectant Retry-After,
+    sauf quota journalier -> QuotaExhausted.
     """
     waited, delay = 0.0, 5.0
     while True:
         try:
             return fn()
         except Exception as e:  # noqa: BLE001
-            if getattr(e, "status_code", None) == 429 or not is_retryable(e) or waited >= max_wait:
+            if not is_retryable(e) or waited >= max_wait:
                 raise
-            print(f"  {what}: {type(e).__name__}, nouvel essai dans {delay:.0f}s (attendu {waited:.0f}s)",
-                  flush=True)
-            time.sleep(delay)
-            waited += delay
+            pause = delay
+            if getattr(e, "status_code", None) == 429:
+                if not retry_429:
+                    raise
+                hint = retry_after_seconds(e)
+                if "per day" in str(e).lower() or hint > DAILY_RETRY_AFTER:
+                    raise QuotaExhausted(f"quota journalier épuisé (Retry-After {hint:.0f}s)") from e
+                pause = max(delay, min(hint + 1, 120.0))
+            print(f"  {what}: {type(e).__name__}, nouvel essai dans {pause:.0f}s (attendu {waited:.0f}s)", flush=True)
+            time.sleep(pause)
+            waited += pause
             delay = min(delay * 2, 60.0)
 
 
