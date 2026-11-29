@@ -7,11 +7,9 @@ respecte le budget et refuse poliment ce qui n'a rien à voir avec la boutique.
 Le projet va de la recherche hybride (vecteurs + BM25 + reranking) à un agent avec garde-fous, exposé en serveur MCP et en application Streamlit,
 et il est **mesuré** : jeu de test de 100 demandes, juge LLM validé contre des notes humaines, test A/B avec statistiques, coût et latence.
 
-| Application Streamlit | Panneau « coulisses » | Serveur MCP dans Claude |
-|---|---|---|
-| ![Recommandations](docs/streamlit-reco.png) | ![Coulisses](docs/streamlit-coulisses.png) | ![MCP](docs/mcp-claude.png) |
-
-<!-- Captures à ajouter dans docs/ : streamlit-reco.png, streamlit-coulisses.png, mcp-claude.png -->
+| Application Streamlit | Panneau « coulisses » |
+|---|---|
+| ![Recommandations](docs/streamlit-reco.png) | ![Coulisses](docs/streamlit-coulisses.png) |
 
 ## Architecture
 
