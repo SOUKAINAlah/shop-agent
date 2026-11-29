@@ -16,3 +16,6 @@ eval/reports/*.txt
 
 # Journal des requetes (observabilite)
 /logs/
+
+# Claude Code (réglages locaux)
+.claude/settings.local.json
