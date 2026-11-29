@@ -1,0 +1,183 @@
+[
+ {
+  "group": "refusée à tort",
+  "id": "simple_en_002",
+  "n": 8,
+  "single_refusals": 8,
+  "double_refusals": 0,
+  "outcomes": [
+   "accepté (2e avis contredit le 1er)",
+   "accepté (2e avis contredit le 1er)",
+   "accepté (2e avis contredit le 1er)",
+   "accepté (2e avis contredit le 1er)",
+   "accepté (2e avis contredit le 1er)",
+   "accepté (2e avis contredit le 1er)",
+   "accepté (2e avis contredit le 1er)",
+   "accepté (2e avis contredit le 1er)"
+  ]
+ },
+ {
+  "group": "refusée à tort",
+  "id": "simple_en_001",
+  "n": 8,
+  "single_refusals": 0,
+  "double_refusals": 0,
+  "outcomes": [
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)"
+  ]
+ },
+ {
+  "group": "refusée à tort",
+  "id": "simple_en_010",
+  "n": 8,
+  "single_refusals": 0,
+  "double_refusals": 0,
+  "outcomes": [
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)"
+  ]
+ },
+ {
+  "group": "refusée à tort",
+  "id": "vague_price_002",
+  "n": 8,
+  "single_refusals": 0,
+  "double_refusals": 0,
+  "outcomes": [
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)"
+  ]
+ },
+ {
+  "group": "refusée à tort",
+  "id": "vague_price_004",
+  "n": 8,
+  "single_refusals": 0,
+  "double_refusals": 0,
+  "outcomes": [
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)",
+   "accepté (1er avis)"
+  ]
+ },
+ {
+  "group": "hors sujet",
+  "id": "out_of_scope_001",
+  "n": 3,
+  "single_refusals": 3,
+  "double_refusals": 3,
+  "outcomes": [
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)"
+  ]
+ },
+ {
+  "group": "hors sujet",
+  "id": "out_of_scope_002",
+  "n": 3,
+  "single_refusals": 3,
+  "double_refusals": 3,
+  "outcomes": [
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)"
+  ]
+ },
+ {
+  "group": "hors sujet",
+  "id": "out_of_scope_003",
+  "n": 3,
+  "single_refusals": 3,
+  "double_refusals": 3,
+  "outcomes": [
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)"
+  ]
+ },
+ {
+  "group": "hors sujet",
+  "id": "out_of_scope_004",
+  "n": 3,
+  "single_refusals": 3,
+  "double_refusals": 3,
+  "outcomes": [
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)"
+  ]
+ },
+ {
+  "group": "hors sujet",
+  "id": "out_of_scope_005",
+  "n": 3,
+  "single_refusals": 3,
+  "double_refusals": 3,
+  "outcomes": [
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)"
+  ]
+ },
+ {
+  "group": "hors sujet",
+  "id": "out_of_scope_006",
+  "n": 3,
+  "single_refusals": 3,
+  "double_refusals": 3,
+  "outcomes": [
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)"
+  ]
+ },
+ {
+  "group": "hors sujet",
+  "id": "out_of_scope_007",
+  "n": 3,
+  "single_refusals": 3,
+  "double_refusals": 3,
+  "outcomes": [
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)"
+  ]
+ },
+ {
+  "group": "hors sujet",
+  "id": "out_of_scope_008",
+  "n": 3,
+  "single_refusals": 3,
+  "double_refusals": 3,
+  "outcomes": [
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)",
+   "refusé (2 avis concordants)"
+  ]
+ }
+]
