@@ -21,7 +21,7 @@ from typing import Any
 import pandas as pd
 from pydantic import BaseModel, Field, ValidationError
 
-from eval.common import EVAL_DIR, REPORTS, QuotaExhausted, chat_paced, load_queries, patiently
+from eval.common import EVAL_DIR, REPORTS, QuotaExhausted, chat_paced, load_queries, patiently, stratified_subset
 from eval.label_relevance import budget_note
 from shopagent.config import ROOT, load_config
 from shopagent.llm.factory import get_llm
@@ -110,6 +110,7 @@ def grade(llm, prompt: str) -> Grades:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--limit", type=int, default=None)
+    ap.add_argument("--subset", type=int, default=None, help="ne juge que le sous-ensemble stratifié de N demandes, et seulement celles présentes dans A ET B")
     args = ap.parse_args()
 
     queries = {q["id"]: q for q in load_queries()}
@@ -118,12 +119,17 @@ def main() -> None:
     done: set[tuple[str, str]] = set()
     if JUDGE_PATH.exists():
         done = {(r["query_id"], r["version"]) for r in map(json.loads, JUDGE_PATH.read_text(encoding="utf-8").splitlines())}
+    present = {v: {json.loads(l)["query_id"] for l in (RUNS_DIR / f"{v}.jsonl").read_text(encoding="utf-8").splitlines()}
+               for v in ("A", "B")}
+    allowed = set(present["A"] & present["B"]) if args.subset else None
+    if args.subset:
+        allowed &= set(stratified_subset(list(queries.values()), args.subset))
     todo = []
     for version in ("A", "B"):
         path = RUNS_DIR / f"{version}.jsonl"
         for line in path.read_text(encoding="utf-8").splitlines():
             rec = json.loads(line)
-            if (rec["query_id"], version) not in done:
+            if (rec["query_id"], version) not in done and (allowed is None or rec["query_id"] in allowed):
                 todo.append(rec)
     todo = todo[: args.limit]
     model = load_config()["llm"]["judge"]["model"]

@@ -61,7 +61,9 @@ def patiently(fn: Callable[[], T], what: str, max_wait: float = 1200.0, retry_42
                 if not retry_429:
                     raise
                 hint = retry_after_seconds(e)
-                if "per day" in str(e).lower() or hint > DAILY_RETRY_AFTER:
+                # quota journalier : seulement si le délai annoncé est très long (ou absent). Un « per day »
+                # avec un Retry-After court est une recharge progressive (Groq) : on attend.
+                if hint > DAILY_RETRY_AFTER or ("per day" in str(e).lower() and hint == 0):
                     raise QuotaExhausted(f"quota journalier épuisé (Retry-After {hint:.0f}s)") from e
                 pause = max(delay, min(hint + 1, 120.0))
             print(f"  {what}: {type(e).__name__}, nouvel essai dans {pause:.0f}s (attendu {waited:.0f}s)", flush=True)
