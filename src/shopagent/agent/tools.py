@@ -88,6 +88,7 @@ class ToolExecutor:
         self.mode = mode
         self.seen: dict[str, Product] = {}  # garde-fou 1 : seuls ces produits peuvent être recommandés
         self.relaxations: list[str] = []
+        self.category_dropped = False
         self.search_ms = 0.0
         self.n_calls = 0
 
@@ -133,7 +134,11 @@ class ToolExecutor:
         note = None
         if filters.category and len(results) < MIN_RESULTS_FOR_CATEGORY:
             # contrainte souple : on relance sans la catégorie (le budget, lui, est conservé)
-            note = f"category '{filters.category}' dropped: only {len(results)} result(s) with it"
+            self.category_dropped = True
+            if self.constraints and self.constraints.language == "fr":
+                note = f"Catégorie « {filters.category} » retirée : seulement {len(results)} résultat(s) avec elle"
+            else:
+                note = f"category '{filters.category}' dropped: only {len(results)} result(s) with it"
             if note not in self.relaxations:
                 self.relaxations.append(note)
             filters = filters.model_copy(update={"category": None})

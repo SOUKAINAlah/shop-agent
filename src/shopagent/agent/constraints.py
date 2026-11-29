@@ -42,7 +42,11 @@ def resolve_price_preference(c: Constraints, df: pd.DataFrame) -> tuple[Constrai
     if c.min_price is not None and median < c.min_price:
         return c, None  # médiane incompatible avec le minimum demandé : on ne touche à rien
     where = f"category {c.category}" if c.category and len(in_category) else "the whole catalog"
-    note = f"No budget given: max price set to ${median:g}, the median price of {where}."
+    if c.language == "fr":
+        where_fr = f"la catégorie {c.category}" if c.category and len(in_category) else "tout le catalogue"
+        note = f"Pas de budget indiqué : prix maximum fixé à {median:g} $, le prix médian de {where_fr}."
+    else:
+        note = f"No budget given: max price set to ${median:g}, the median price of {where}."
     return c.model_copy(update={"max_price": median}), note
 
 

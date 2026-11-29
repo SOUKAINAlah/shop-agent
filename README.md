@@ -77,7 +77,7 @@ Le serveur expose le catalogue à tout client MCP, en stdio. Le catalogue est en
 Prérequis : avoir exécuté `prepare` et `build_index` (le serveur tourne hors ligne, modèles pris dans le cache local).
 **Démarrage lent** : 20 à 30 s (chargement des modèles), puis ~1,3 s par recherche. Les logs JSON sont sur stderr ; stdout est réservé au protocole MCP.
 
-### Claude Code
+### Claude Code (méthode testée et validée)
 
 Le fichier `.mcp.json` à la racine déclare le serveur. **Adaptez le chemin de `command`** à votre machine (chemin absolu de `.venv\Scripts\python.exe`).
 Comme le démarrage approche le délai par défaut (30 s), augmentez-le, sinon la connexion échoue avec `CONNECT_TIMEOUT` :
@@ -89,7 +89,9 @@ claude
 
 Puis `/mcp` dans Claude Code pour vérifier que `shop-agent` est connecté.
 
-### Claude Desktop
+### Claude Desktop (configuration documentée, non validée sur ma machine)
+
+> Seule l'intégration Claude Code a été testée de bout en bout. Le bloc ci-dessous suit la documentation de Claude Desktop et le serveur est testé en stdio (`tests/test_mcp_server.py`), mais la connexion depuis Claude Desktop n'a pas été validée ici.
 
 Ajouter ce bloc à `claude_desktop_config.json` (fusionner avec `mcpServers` s'il existe), puis quitter **complètement** Claude Desktop et le relancer.
 Le bloc est aussi dans `eval/reports/claude_desktop_config_block.json`.
@@ -106,15 +108,16 @@ Le bloc est aussi dans `eval/reports/claude_desktop_config_block.json`.
 }
 ```
 
-Dans le JSON, les antislashs Windows sont doublés (`\\`). L'emplacement du fichier dépend de l'installation :
+Dans le JSON, les antislashs Windows sont doublés (`\\`). L'emplacement du fichier dépend de l'installation et de la version :
 
 | Installation | Fichier de configuration |
 |---|---|
 | Installeur classique (.exe) | `%APPDATA%\Claude\claude_desktop_config.json` |
 | Microsoft Store (MSIX) | `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Claude\claude_desktop_config.json` |
+| Store, version récente (après migration des données) | `%LOCALAPPDATA%\Claude-Data\claude_<id>\claude_desktop_config.json` |
 
 **Piège MSIX** : avec la version Store, Windows redirige l'application vers son propre dossier. Un fichier créé dans `%APPDATA%\Claude\` est **ignoré sans aucune erreur**.
-Le plus sûr : *Paramètres → Développeur → Modifier la configuration*, qui ouvre le bon fichier.
+Si la modification n'a aucun effet, cherchez le fichier réellement utilisé (les trois emplacements ci-dessus existent selon la version).
 
 ## Résultats
 

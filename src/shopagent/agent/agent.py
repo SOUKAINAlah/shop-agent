@@ -168,7 +168,7 @@ def _run_b(message: str, engine: SearchEngine, llm: LLMClient, extraction_llm: L
     latency.update(guardrails=_ms(t), agent_llm=round(usage.llm_ms - sum(r.latency_ms for r in extraction_responses), 1),
                    search=round(executor.search_ms, 1))
 
-    category_dropped = any("category" in r for r in executor.relaxations)
+    category_dropped = executor.category_dropped
     applied = {
         k: v
         for k, v in {

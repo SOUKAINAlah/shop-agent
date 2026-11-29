@@ -48,8 +48,14 @@ FILTER_LABELS = {"min_price": "Prix min", "max_price": "Prix max", "category": "
 
 @st.cache_resource(show_spinner="Chargement du moteur de recherche (une seule fois)…")
 def load_engine() -> SearchEngine:
-    """Le moteur (modèles + index) est chargé une seule fois pour toute l'application."""
-    return get_engine()
+    """Le moteur (modèles + index) est chargé une seule fois pour toute l'application.
+
+    Une recherche factice le « préchauffe » : sans elle, la première vraie demande paie le chargement
+    paresseux des modèles (embeddings, reranker), soit ~18 s de démarrage à froid.
+    """
+    engine = get_engine()
+    engine.search("camping tent", mode="B", k=3)  # résultat ignoré : seul l'effet de chauffe compte
+    return engine
 
 
 def stars(rating: float) -> str:

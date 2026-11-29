@@ -56,7 +56,7 @@ def main() -> None:
           "- Échelle 0 (non pertinent), 1 (partiel), 2 (répond au besoin). Échantillon stratifié par note du juge "
           "(≈10 paires par note) : le pourcentage d'accord n'est pas celui du jeu complet.", "",
           "## Matrice de confusion (lignes = ma note, colonnes = note du juge)", "",
-          "| Moi \ Juge | 0 | 1 | 2 | total |", "|---|---:|---:|---:|---:|"]
+          "| Moi \\ Juge | 0 | 1 | 2 | total |", "|---|---:|---:|---:|---:|"]
     for h in LABELS:
         cells = [conf[(h, j)] for j in LABELS]
         md.append(f"| **{h}** | " + " | ".join(map(str, cells)) + f" | {sum(cells)} |")

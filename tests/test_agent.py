@@ -115,7 +115,7 @@ def test_cheap_request_reports_the_assumed_budget():
         [tool_call(query="yoga mat"), answer(y1=10, y2=20)],
     )
     assert response.applied_filters["max_price"] == 20
-    assert response.notes and "median" in response.notes[0]
+    assert response.notes and "médian" in response.notes[0]  # note dans la langue du client (fr)
 
 
 # --- garde-fou 3 : hors sujet ------------------------------------------------------------------
