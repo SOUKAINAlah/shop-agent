@@ -93,3 +93,25 @@ def test_classify_failures() -> None:
     assert got == ["reco à tort (impossible / hors sujet)", "mauvais statut"]
     # relevance n'est pas évaluée comme un échec quand aucun produit n'était attendu
     assert classify_failures(rules(status="no_match", n_recs=0), {"relevance": 1, "faithfulness": None}, "no_match") == []
+
+
+def test_wilson_interval() -> None:
+    from eval.posthoc_extractor import wilson
+
+    lo, hi = wilson(0, 10)
+    assert lo == 0.0 and 0.25 < hi < 0.35  # 0/10 : borne haute ≈ 0.28
+    lo, hi = wilson(5, 10)
+    assert lo == pytest.approx(0.237, abs=0.01) and hi == pytest.approx(0.763, abs=0.01)
+    assert math.isnan(wilson(0, 0)[0])
+
+
+def test_two_opinions_rule() -> None:
+    from eval.posthoc_extractor import two_opinions
+    from tests.helpers import FakeHTTPError, ScriptedLLM, extraction
+
+    yes, no = extraction(), extraction(query_en="", in_scope=False)
+    assert two_opinions("x", ScriptedLLM([yes]), ScriptedLLM([]))[1] == "accepté (1er avis)"
+    assert two_opinions("x", ScriptedLLM([no]), ScriptedLLM([yes]))[1] == "accepté (2e avis contredit le 1er)"
+    c, outcome = two_opinions("x", ScriptedLLM([no]), ScriptedLLM([no]))
+    assert outcome == "refusé (2 avis concordants)" and not c.in_scope
+    assert two_opinions("x", ScriptedLLM([no]), ScriptedLLM([FakeHTTPError(500)]))[1] == "refusé (2e avis en échec)"
