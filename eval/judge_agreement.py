@@ -49,6 +49,7 @@ def main() -> None:
     agree = sum(j == h for j, h in zip(judge, human))
     conf = Counter(zip(human, judge))
     md = ["# Accord juge LLM / notes humaines (30 paires)", "",
+          "- Méthode : annotation humaine avec aide à la traduction.",
           f"- Accord exact : **{agree}/{n} = {100 * agree / n:.0f} %**",
           f"- Kappa de Cohen : **{cohen_kappa(human, judge):.2f}** ; pondéré linéaire : {cohen_kappa(human, judge, 'linear'):.2f} ; "
           f"pondéré quadratique : {cohen_kappa(human, judge, 'quadratic'):.2f}",
