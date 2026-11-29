@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import time
+import uuid
 from typing import Literal
 
 from pydantic import ValidationError
@@ -20,6 +21,7 @@ from shopagent.agent.schemas import AgentResponse, Constraints, LLMAnswer, Metad
 from shopagent.agent.tools import DEFAULT_K, TOOLS, ToolExecutor, compact_product, to_json
 from shopagent.llm.base import LLMClient, LLMResponse
 from shopagent.llm.factory import get_llm
+from shopagent.observability.request_log import write_request_log
 from shopagent.search.engine import SearchEngine
 from shopagent.search.filters import SearchFilters
 
@@ -54,6 +56,7 @@ class _Usage:
     def __init__(self) -> None:
         self.input_tokens = self.output_tokens = self.calls = 0
         self.llm_ms = 0.0
+        self.by_model: dict[str, dict[str, int]] = {}
         self.actions: list[str] = []  # copiée dans metadata.guardrail_actions
 
     def add(self, responses: list[LLMResponse] | LLMResponse) -> None:
@@ -62,6 +65,9 @@ class _Usage:
             self.output_tokens += r.output_tokens
             self.calls += 1
             self.llm_ms += r.latency_ms
+            tokens = self.by_model.setdefault(r.model or "unknown", {"input": 0, "output": 0})
+            tokens["input"] += r.input_tokens
+            tokens["output"] += r.output_tokens
             if r.retries:
                 self.actions.append(f"llm_retry: call {self.calls} needed {r.retries} retry(ies) after 429/5xx")
 
@@ -78,11 +84,21 @@ def run_agent(
     if version not in ("A", "B"):
         raise ValueError(f"version inconnue: {version!r} (attendu 'A' ou 'B')")
     message = message.strip()[:MAX_MESSAGE_CHARS]
-    engine = engine or get_engine()
-    agent_llm = agent_llm or get_llm("agent")
-    if version == "A":
-        return _run_a(message, engine, agent_llm)
-    return _run_b(message, engine, agent_llm, extraction_llm or get_llm("extraction"))
+    trace_id = uuid.uuid4().hex[:12]
+    t0 = time.perf_counter()
+    try:
+        engine = engine or get_engine()
+        agent_llm = agent_llm or get_llm("agent")
+        if version == "A":
+            response = _run_a(message, engine, agent_llm)
+        else:
+            response = _run_b(message, engine, agent_llm, extraction_llm or get_llm("extraction"))
+    except Exception as error:
+        write_request_log(trace_id, version, message, None, _ms(t0), error)  # trace l'échec, puis on le relance
+        raise
+    response.metadata.trace_id = trace_id
+    write_request_log(trace_id, version, message, response, _ms(t0), None)
+    return response
 
 
 # --- Version A : message brut -> recherche vectorielle -> 1 appel LLM, aucun garde-fou ----------
@@ -114,6 +130,7 @@ def _run_a(message: str, engine: SearchEngine, llm: LLMClient) -> AgentResponse:
         output_tokens=usage.output_tokens,
         llm_calls=usage.calls,
         guardrail_actions=usage.actions,
+        tokens_by_model=usage.by_model,
     )
     return AgentResponse(status=status, recommendations=recs, message=text, metadata=metadata)
 
@@ -135,7 +152,7 @@ def _run_b(message: str, engine: SearchEngine, llm: LLMClient, extraction_llm: L
         return response
 
     meta = Metadata(version="B", llm_calls=usage.calls, input_tokens=usage.input_tokens,
-                    output_tokens=usage.output_tokens, latency_ms=latency)
+                    output_tokens=usage.output_tokens, latency_ms=latency, tokens_by_model=usage.by_model)
     if not constraints.in_scope:  # garde-fou 3 : refus poli, aucune recherche
         meta.guardrail_actions += [*usage.actions, "out_of_scope: refused without search"]
         return finish(out_of_scope_response(constraints.language, meta))
@@ -169,6 +186,7 @@ def _run_b(message: str, engine: SearchEngine, llm: LLMClient, extraction_llm: L
         llm_calls=usage.calls,
         tool_calls=executor.n_calls,
         guardrail_actions=[*outcome.actions, *usage.actions],
+        tokens_by_model=usage.by_model,
     )
     response = AgentResponse(
         status=outcome.status,

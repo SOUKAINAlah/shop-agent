@@ -13,3 +13,6 @@ venv/
 /data/
 /.cache/
 eval/reports/*.txt
+
+# Journal des requetes (observabilite)
+/logs/

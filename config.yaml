@@ -34,3 +34,18 @@ search:
   embedding_model: intfloat/multilingual-e5-small
   reranker_model: cross-encoder/ms-marco-MiniLM-L-6-v2
   collection: catalog
+
+# Tarifs en USD par million de tokens (entree / sortie), pour le "cout equivalent payant".
+# Le cout REEL est 0 : on utilise les offres gratuites de Groq et Gemini.
+# Sources officielles, relevees le 2026-11-29 :
+#   - Groq : https://console.groq.com/docs/model/openai/gpt-oss-120b et .../gpt-oss-20b
+#   - Anthropic : https://platform.claude.com/docs/en/about-claude/pricing
+#     (Haiku 5.5 : tarif des prompts <= 100 000 tokens ; nos requetes font ~1-5 k tokens)
+pricing:
+  as_of: "2026-11-29"
+  usd_per_million_tokens:
+    openai/gpt-oss-120b: {input: 0.15, output: 0.60}    # Groq
+    openai/gpt-oss-20b: {input: 0.075, output: 0.30}    # Groq
+    claude-haiku-5-5: {input: 0.10, output: 0.50}       # Anthropic, comparaison
+    claude-sonnet-5-5: {input: 2.00, output: 10.00}     # Anthropic, comparaison
+  free_tier_providers: [groq, gemini]                   # cout reel = 0

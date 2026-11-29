@@ -91,6 +91,8 @@ class Metadata(BaseModel):
     llm_calls: int = 0
     tool_calls: int = 0
     guardrail_actions: list[str] = Field(default_factory=list)
+    tokens_by_model: dict[str, dict[str, int]] = Field(default_factory=dict)  # {"modèle": {"input": n, "output": n}}
+    trace_id: str = ""  # identifiant de la requête (retrouvable dans logs/requests.jsonl)
 
 
 class AgentResponse(BaseModel):
