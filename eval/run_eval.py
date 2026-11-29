@@ -18,7 +18,7 @@ import json
 import sys
 import time
 
-from eval.common import EVAL_DIR, REPORTS, QuotaExhausted, load_queries, patiently
+from eval.common import EVAL_DIR, REPORTS, QuotaExhausted, load_queries, patiently, stratified_subset
 from shopagent.agent.agent import get_engine, run_agent
 from shopagent.llm.base import is_retryable
 from shopagent.llm.factory import get_llm
@@ -40,6 +40,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--versions", nargs="+", default=["A", "B"], choices=["A", "B"])
     ap.add_argument("--limit", type=int, default=None, help="n'exécute que N demandes par version (test)")
+    ap.add_argument("--subset", type=int, default=None,
+                    help="traite d'abord un sous-ensemble stratifié de N demandes (graine 42), puis les autres")
     args = ap.parse_args()
 
     queries = load_queries()
@@ -54,7 +56,11 @@ def main() -> None:
         done = set()
         if path.exists():
             done = {json.loads(l)["query_id"] for l in path.read_text(encoding="utf-8").splitlines() if l.strip()}
-        todo = [q for q in queries if q["id"] not in done][: args.limit]
+        todo = [q for q in queries if q["id"] not in done]
+        if args.subset:  # le sous-ensemble d'abord (mêmes demandes pour A et B), le reste ensuite
+            first = set(stratified_subset(queries, args.subset))
+            todo.sort(key=lambda q: q["id"] not in first)  # tri stable : ordre du fichier conservé dans chaque groupe
+        todo = todo[: args.limit]
         log(f"== version {version} : {len(queries)} demandes, {len(done)} déjà faites, {len(todo)} à faire")
         for i, q in enumerate(todo, 1):
             try:

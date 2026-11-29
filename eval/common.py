@@ -112,3 +112,24 @@ def rank_all(engine: Any, raw_query: str) -> tuple[dict[str, list[Any]], dict[st
     }
     info = {"query_en": query_en, "filters": filters.model_dump(exclude_none=True), "error": error}
     return runs, info
+
+
+def stratified_subset(queries: list[dict[str, Any]], n: int, seed: int = 42) -> list[str]:
+    """Identifiants de `n` demandes, mêmes proportions par type que `queries` (graine fixe).
+
+    Répartition par la méthode du plus grand reste ; les égalités sont tranchées par la graine.
+    Dans chaque type, les demandes sont tirées au hasard (graine fixe). Renvoie les ids dans l'ordre du fichier.
+    """
+    import random
+
+    rng = random.Random(seed)
+    by_type: dict[str, list[str]] = {}
+    for q in queries:
+        by_type.setdefault(q["type"], []).append(q["id"])
+    exact = {t: n * len(ids) / len(queries) for t, ids in by_type.items()}
+    alloc = {t: int(v) for t, v in exact.items()}
+    ties = sorted(exact, key=lambda t: (exact[t] - alloc[t], rng.random()), reverse=True)
+    for t in ties[: n - sum(alloc.values())]:
+        alloc[t] += 1
+    chosen = {i for t, ids in by_type.items() for i in rng.sample(ids, alloc[t])}
+    return [q["id"] for q in queries if q["id"] in chosen]
