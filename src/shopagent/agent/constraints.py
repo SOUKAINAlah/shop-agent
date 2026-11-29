@@ -48,7 +48,10 @@ def resolve_price_preference(c: Constraints, df: pd.DataFrame) -> tuple[Constrai
 
 def _parse(raw: str) -> Constraints:
     """JSON -> Constraints ; lève ValueError ou ValidationError si invalide."""
-    return Constraints.model_validate(json.loads(raw))
+    start, end = raw.find("{"), raw.rfind("}")  # tolère du texte ou des ``` autour de l'objet JSON
+    if start < 0 or end < start:
+        raise ValueError("no JSON object found")
+    return Constraints.model_validate(json.loads(raw[start : end + 1]))
 
 
 def extract_with_usage(message: str, llm: LLMClient | None = None) -> tuple[Constraints, list[LLMResponse]]:
@@ -58,8 +61,21 @@ def extract_with_usage(message: str, llm: LLMClient | None = None) -> tuple[Cons
     messages = [{"role": "system", "content": system}, {"role": "user", "content": message}]
 
     responses: list[LLMResponse] = []
-    response = llm.chat(messages, json_mode=True, temperature=0)
-    responses.append(response)
+    try:
+        response = llm.chat(messages, json_mode=True, temperature=0)
+    except Exception as error:
+        if getattr(error, "status_code", None) != 400:
+            raise
+        # Groq/gpt-oss : « Failed to generate JSON » (surtout sur des messages qui sont des ordres).
+        # Une seule relance en mode libre ; _parse() sait retrouver l'objet JSON dans le texte.
+        response = llm.chat(messages, json_mode=False, temperature=0)
+        responses.append(response)
+        if "{" not in response.text:
+            # le modèle a refusé en texte libre (ex. « I can't comply » devant une injection) : demande hors sujet
+            refusal = Constraints(query_en="", in_scope=False, notes="extractor refused in plain text (no JSON)")
+            return refusal, responses
+    else:
+        responses.append(response)
     try:
         return _parse(response.text), responses
     except (ValueError, ValidationError) as first_error:
