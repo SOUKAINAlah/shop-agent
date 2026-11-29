@@ -65,14 +65,19 @@ class SearchEngine:
         self.last_timings: dict[str, float] = {}
 
     def search(
-        self, query: str, filters: SearchFilters | None = None, mode: Mode = "B", k: int = 10
+        self, query: str, filters: SearchFilters | None = None, mode: Mode = "B", k: int = 10,
+        rerank: bool = True,
     ) -> list[SearchResult]:
-        """Recherche les k meilleurs produits. Les latences (ms) sont dans `last_timings`."""
-        results, self.last_timings = self.search_with_timings(query, filters, mode, k)
+        """Recherche les k meilleurs produits. Les latences (ms) sont dans `last_timings`.
+
+        `rerank=False` (mode B seulement) garde l'ordre de la fusion RRF : sert à l'évaluation.
+        """
+        results, self.last_timings = self.search_with_timings(query, filters, mode, k, rerank)
         return results
 
     def search_with_timings(
-        self, query: str, filters: SearchFilters | None = None, mode: Mode = "B", k: int = 10
+        self, query: str, filters: SearchFilters | None = None, mode: Mode = "B", k: int = 10,
+        rerank: bool = True,
     ) -> tuple[list[SearchResult], dict[str, float]]:
         """Comme search(), mais renvoie aussi les latences (ms) de chaque étape."""
         if mode not in ("A", "B"):
@@ -95,8 +100,11 @@ class SearchEngine:
             fused = timed(
                 "rrf", lambda: reciprocal_rank_fusion([[p for p, _ in vec], [p for p, _ in lex]])
             )
-            pool = [(pid, self._by_id.at[pid, "search_text"]) for pid, _ in fused[:RERANK_POOL]]
-            ranked = timed("rerank", lambda: self.reranker.rerank(query, pool, k))
+            if rerank:
+                pool = [(pid, self._by_id.at[pid, "search_text"]) for pid, _ in fused[:RERANK_POOL]]
+                ranked = timed("rerank", lambda: self.reranker.rerank(query, pool, k))
+            else:
+                ranked = fused
 
         results = [self._to_result(pid, score) for pid, score in ranked[:k]]
         timings["total"] = round((time.perf_counter() - t_start) * 1000, 1)

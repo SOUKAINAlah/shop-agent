@@ -9,7 +9,10 @@ llm:
     params: {reasoning_effort: low}
   judge:
     provider: gemini
-    model: gemini-2.5-flash        # version stable, autre famille que l'agent
+    model: gemini-3.5-flash-lite   # gemini-2.5-flash retiré (404) ; 3.5-flash gratuit = 20 requêtes/JOUR
+  generator:                       # formulation des demandes d'évaluation (eval/generate_queries.py)
+    provider: gemini
+    model: gemini-3.5-flash-lite   # plus de quota que le juge, suffisant pour reformuler
 
 providers:
   groq:

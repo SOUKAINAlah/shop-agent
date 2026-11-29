@@ -1,0 +1,99 @@
+"""Outils partagés par les scripts d'évaluation : appels LLM espacés, lecture des demandes, recherche par config."""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+from collections.abc import Callable
+from typing import Any, TypeVar
+
+from shopagent.llm.base import LLMClient, LLMResponse, is_retryable
+
+EVAL_DIR = Path(__file__).resolve().parent
+QUERIES_PATH = EVAL_DIR / "queries.jsonl"
+RELEVANCE_PATH = EVAL_DIR / "relevance.jsonl"
+REPORTS = EVAL_DIR / "reports"
+
+T = TypeVar("T")
+_last_call = 0.0
+
+
+def chat_paced(llm: LLMClient, messages: list[dict[str, Any]], min_interval: float, **kwargs: Any) -> LLMResponse:
+    """llm.chat() en gardant au moins `min_interval` s entre deux vrais appels réseau.
+
+    Les réponses lues dans le cache disque ne comptent pas (aucun appel, aucune attente).
+    Sert à rester sous la limite « requêtes par minute » du palier gratuit.
+    """
+    global _last_call
+    wait = _last_call + min_interval - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    response = llm.chat(messages, **kwargs)
+    if not response.cached:
+        _last_call = time.monotonic()
+    return response
+
+
+def patiently(fn: Callable[[], T], what: str, max_wait: float = 1200.0) -> T:
+    """Exécute fn() ; une erreur réseau/serveur (timeout, coupure, 5xx) est retentée avec backoff
+    (5 s, 10 s, ... plafonné à 60 s) pendant `max_wait` s au plus, comme un 429. Jamais sautée :
+    si le délai est dépassé, l'erreur est relevée et le script s'arrête (reprise possible ensuite).
+
+    Un 429 qui a déjà épuisé les retries du client (quota journalier) n'est PAS retenté ici.
+    """
+    waited, delay = 0.0, 5.0
+    while True:
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001
+            if getattr(e, "status_code", None) == 429 or not is_retryable(e) or waited >= max_wait:
+                raise
+            print(f"  {what}: {type(e).__name__}, nouvel essai dans {delay:.0f}s (attendu {waited:.0f}s)",
+                  flush=True)
+            time.sleep(delay)
+            waited += delay
+            delay = min(delay * 2, 60.0)
+
+
+def load_queries(path: Path = QUERIES_PATH) -> list[dict[str, Any]]:
+    """Lit queries.jsonl (une demande JSON par ligne)."""
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+# --- les 4 configurations de recherche comparées ------------------------------------------
+CONFIGS = ("A", "A+extraction", "B", "B sans rerank")
+TOP_K = 10
+
+
+def get_filters_and_query(raw_query: str, engine: Any) -> tuple[str, Any, str | None]:
+    """Extraction (LLM `extraction`, cache disque) -> (query_en, SearchFilters, erreur éventuelle).
+
+    Mêmes règles que l'agent : « pas cher » sans budget -> prix médian de la catégorie.
+    Si l'extraction échoue ou juge la demande hors sujet, on retombe sur la requête brute sans filtre.
+    """
+    from shopagent.agent.constraints import ExtractionError, extract_constraints, resolve_price_preference
+    from shopagent.search.filters import SearchFilters
+
+    try:
+        c = extract_constraints(raw_query)
+    except ExtractionError as e:
+        return raw_query, SearchFilters(), f"extraction_error: {e}"
+    if not c.in_scope:
+        return raw_query, SearchFilters(), "extraction: in_scope=false"
+    c, _ = resolve_price_preference(c, engine.df)
+    return c.query_en, SearchFilters(min_price=c.min_price, max_price=c.max_price, category=c.category), None
+
+
+def rank_all(engine: Any, raw_query: str) -> tuple[dict[str, list[Any]], dict[str, Any]]:
+    """Top-10 de chaque configuration pour une demande, + infos d'extraction (pour le rapport)."""
+    from shopagent.search.filters import SearchFilters
+
+    query_en, filters, error = get_filters_and_query(raw_query, engine)
+    runs = {
+        "A": engine.search(raw_query, SearchFilters(), mode="A", k=TOP_K),
+        "A+extraction": engine.search(query_en, filters, mode="A", k=TOP_K),
+        "B": engine.search(query_en, filters, mode="B", k=TOP_K),
+        "B sans rerank": engine.search(query_en, filters, mode="B", k=TOP_K, rerank=False),
+    }
+    info = {"query_en": query_en, "filters": filters.model_dump(exclude_none=True), "error": error}
+    return runs, info

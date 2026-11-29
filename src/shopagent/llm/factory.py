@@ -1,4 +1,4 @@
-"""Crée le bon client LLM pour un rôle (agent, extraction, judge) d'après config.yaml."""
+"""Crée le bon client LLM pour un rôle (agent, extraction, judge, generator) d'après config.yaml."""
 from __future__ import annotations
 
 import os
@@ -7,7 +7,7 @@ from typing import Literal
 from shopagent.config import ROOT, load_config
 from shopagent.llm.base import LLMClient
 
-Role = Literal["agent", "extraction", "judge"]
+Role = Literal["agent", "extraction", "judge", "generator"]
 
 
 def get_llm(role: Role, use_cache: bool = True) -> LLMClient:
@@ -19,7 +19,7 @@ def get_llm(role: Role, use_cache: bool = True) -> LLMClient:
     try:
         role_cfg = cfg["llm"][role]
     except KeyError:
-        raise ValueError(f"rôle LLM inconnu: {role!r} (attendu: agent, extraction ou judge)") from None
+        raise ValueError(f"rôle LLM inconnu: {role!r} (attendu: agent, extraction, judge ou generator)") from None
     provider, model = role_cfg["provider"], role_cfg["model"]
     if not model:
         raise ValueError(f"llm.{role}.model est vide dans config.yaml")
