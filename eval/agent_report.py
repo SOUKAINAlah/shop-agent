@@ -15,7 +15,7 @@ from typing import Any
 
 import pandas as pd
 
-from eval.common import EVAL_DIR, REPORTS, load_queries
+from eval.common import EVAL_DIR, REPORTS, load_queries, stratified_subset
 from eval.judge import CRITERIA
 from eval.metrics_rules import evaluate_rules, sign_test_p
 from shopagent.config import ROOT, load_config
@@ -100,7 +100,8 @@ def main() -> None:
     cat = {r.product_id: {"price": float(r.price), "category": r.category} for r in catalog.itertuples()}
 
     runs = {v: {r["query_id"]: r for r in read_jsonl(RUNS_DIR / f"{v}.jsonl")} for v in ("A", "B")}
-    ids = [i for i in queries if i in runs["A"] and i in runs["B"]]  # appariées, ordre du fichier
+    wanted = set(stratified_subset(list(queries.values()), 50))  # même ensemble que ab_test.py
+    ids = [i for i in queries if i in runs["A"] and i in runs["B"] and i in wanted]  # appariées, ordre du fichier
     if not ids:
         sys.exit("Aucune demande présente dans A et B.")
     judge: dict[str, dict[str, dict[str, Any]]] = {"A": {}, "B": {}}
@@ -116,7 +117,7 @@ def main() -> None:
 
     judged = len(judge["A"]) and len([i for i in ids if i in judge["A"] and i in judge["B"]])
     md = ["# Évaluation de l'agent : version A vs version B", "",
-          f"- Demandes comparées (présentes dans A **et** B) : **{len(ids)}** sur {len(queries)}.",
+          f"- Demandes comparées : **{len(ids)}** (sous-ensemble stratifié de 50, présentes dans A **et** B).",
           f"- Demandes notées par le juge (A et B) : **{judged or 0}**"
           + (f" (modèle `{next(iter(judge['A'].values()))['judge_model']}`)." if judge["A"] else " (juge pas encore lancé)."),
           "- Version A : recherche vectorielle sur le message brut + 1 appel LLM, sans garde-fou. "

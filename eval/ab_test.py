@@ -228,6 +228,11 @@ def main() -> None:
            "- **Non-déterminisme de l'extracteur** : même à température 0, l'extraction varie d'un appel à l'autre "
            "(`simple_en_002` refusée comme hors sujet 4 fois sur 5 en test). Les faux refus de B sont donc en partie du hasard "
            "d'un tirage ; un second run donnerait des chiffres un peu différents. Résultats de B conservés tels quels (mesure honnête).",
+           "- **Critères du juge qui se recouvrent** : il baisse parfois « faithfulness » ou « honesty » simplement parce que le "
+           "produit est le mauvais ou que l'agent a dit no_match à tort ; les catégories « produit non pertinent » et "
+           "« explication infidèle » ne sont donc pas indépendantes et le second compte est gonflé (voir les justifications).",
+           "- **« Mauvaise catégorie »** compare à la catégorie du produit source, une mesure grossière : une reco en "
+           "« Shooting » pour une demande dont la source est en « Hunting » peut être tout à fait valable.",
            "- **Latences** non analysées ici : elles incluent les attentes dues aux limites de débit.",
            "- Les limites du jeu de test (détails inventés, demandes « brand » favorables à BM25, effectifs par type) "
            "restent valables : voir `test_set_limits.md`.", ""]
