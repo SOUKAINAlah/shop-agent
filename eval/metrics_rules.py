@@ -108,3 +108,19 @@ def evaluate_rules(response: Mapping[str, Any] | None, query: Mapping[str, Any],
         "tokens": meta["input_tokens"] + meta["output_tokens"],
         "llm_calls": meta["llm_calls"],
     }
+
+
+def sign_test_p(wins: int, losses: int) -> float:
+    """Test des signes bilatéral exact (apparié) : p-valeur pour `wins` victoires contre `losses` défaites.
+
+    Les égalités sont ignorées. H0 : A et B gagnent aussi souvent l'un que l'autre (p = 0.5 par demande).
+    Renvoie 1.0 s'il n'y a aucune demande décisive.
+    """
+    from math import comb
+
+    n = wins + losses
+    if n == 0:
+        return 1.0
+    k = min(wins, losses)
+    tail = sum(comb(n, i) for i in range(k + 1)) / 2**n
+    return min(1.0, 2 * tail)

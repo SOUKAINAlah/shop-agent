@@ -88,3 +88,15 @@ def test_evaluate_rules_impossible_with_recommendation() -> None:
 def test_evaluate_rules_error_response() -> None:
     out = evaluate_rules(None, {"expected_status": "ok"}, CATALOG)
     assert out["error"] is True and out["status_correct"] is False and out["n_recs"] == 0
+
+
+def test_sign_test_p() -> None:
+    from eval.metrics_rules import sign_test_p
+
+    assert sign_test_p(0, 0) == 1.0
+    assert sign_test_p(5, 5) == 1.0
+    # 8 victoires, 0 défaite : p = 2 * (1/2^8) = 0.0078125
+    assert sign_test_p(8, 0) == pytest.approx(2 / 256)
+    # 7-1 : tail = (1 + 8)/256, p = 18/256
+    assert sign_test_p(7, 1) == pytest.approx(18 / 256)
+    assert sign_test_p(1, 7) == sign_test_p(7, 1)
